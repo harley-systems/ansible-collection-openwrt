@@ -47,6 +47,43 @@
 # Create Symlinks
 # =============================================================================
 
+# ip-full registers itself as the preferred /sbin/ip, but a firmware upgrade can
+# leave the link on BusyBox's ip. That one cannot create the VTI interfaces the
+# updown script needs: tunnels still come up, with no path back to the client.
+- name: Check for ip-full
+  ansible.builtin.stat:
+    path: "{{ ipsec_ip_full_path }}"
+  register: ipsec_ip_full
+  tags: [ipsec, ipsec_links]
+
+- name: Make ip-full the system's ip tool
+  ansible.builtin.file:
+    src: "{{ ipsec_ip_full_path }}"
+    dest: /sbin/ip
+    state: link
+    force: true
+  when: ipsec_ip_full.stat.exists
+  tags: [ipsec, ipsec_links]
+
+- name: Read the ip tool's version
+  ansible.builtin.command: /sbin/ip -V
+  register: ipsec_ip_version
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+  tags: [ipsec, ipsec_links]
+
+- name: Fail unless ip is the full iproute2
+  ansible.builtin.assert:
+    that: "'iproute2' in (ipsec_ip_version.stdout | default('')) + (ipsec_ip_version.stderr | default(''))"
+    fail_msg: >-
+      /sbin/ip is not iproute2 (ip-full), so the updown script cannot create
+      VTI interfaces. Check that ip-full is installed and that
+      {{ ipsec_ip_full_path }} exists.
+    quiet: true
+  when: not ansible_check_mode
+  tags: [ipsec, ipsec_links]
+
 - name: Create symbolic link for ip tool
   ansible.builtin.file:
     src: /sbin/ip

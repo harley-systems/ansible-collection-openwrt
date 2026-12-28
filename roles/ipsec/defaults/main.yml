@@ -17,6 +17,10 @@ ipsec_packages:
   - ip-full
   - bash
 
+# Where the ip-full package puts iproute2's ip. The role links /sbin/ip to it,
+# because BusyBox's ip cannot create VTI interfaces.
+ipsec_ip_full_path: /usr/libexec/ip-full
+
 # =============================================================================
 # StrongSwan Global Settings
 # =============================================================================
