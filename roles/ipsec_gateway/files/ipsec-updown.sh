@@ -87,6 +87,31 @@ command_exists() {
 	type "$1" >&2 2>&2
 }
 
+# A previous session's VTI survives if charon never ran down-client for it
+# (e.g. IKE_SA deleted while a CREATE_CHILD_SA exchange was in flight). Road
+# warriors are usually given the same virtual IP again, so the leftover
+# interface keeps the route to that IP, our "ip route add" fails with
+# "File exists", and replies to the client are black-holed. Remove any other
+# VTI that still claims the peer address we are about to use.
+remove_stale_interfaces() {
+	local peer="${TUNNEL_REMOTE_ADDRESS%/*}"
+	[ -n "${peer}" ] || return 0
+	local stale endpoints
+	for stale in $(ip -o addr show | awk -v p="${peer}" '$3=="inet" && $5=="peer" { split($6,a,"/"); if (a[1]==p) { n=$2; sub(/@.*/,"",n); print n } }' | sort -u); do
+		[ "${stale}" = "${TUNNEL_NAME}" ] && continue
+		ip -d link show dev "${stale}" | grep -q ' vti ' || continue
+		echo "removing stale interface ${stale} that still holds ${peer}"
+		# "remote <ip> local <ip>" of the stale VTI, for its ESP mark rule
+		endpoints=$(ip -d link show dev "${stale}" | sed -n 's/.*vti remote \([^ ]*\) local \([^ ]*\) .*/\1 \2/p')
+		iptables -t mangle -D FORWARD -o "${stale}" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null
+		if [ -n "${endpoints}" ]; then
+			set -- ${endpoints}
+			iptables -t mangle -D INPUT -p esp -s "$1" -d "$2" -j MARK --set-xmark ${TUNNEL_MARK} 2>/dev/null
+		fi
+		ip link del "${stale}"
+	done
+}
+
 create_interface() {
 	ip link add ${TUNNEL_NAME} type vti local ${TUNNEL_LOCAL_ENDPOINT} remote ${TUNNEL_REMOTE_ENDPOINT} key ${TUNNEL_MARK}
 	ip addr add ${TUNNEL_LOCAL_ADDRESS} remote ${TUNNEL_REMOTE_ADDRESS} dev ${TUNNEL_NAME}
@@ -134,6 +159,7 @@ command_exists sysctl || echo "ERROR: sysctl command is required to execute the 
 
 case "${PLUTO_VERB}" in
 	up-client)
+		remove_stale_interfaces
 		create_interface
 		configure_sysctl
 		add_route
