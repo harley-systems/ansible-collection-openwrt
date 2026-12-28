@@ -15,6 +15,7 @@ This role installs and configures StrongSwan for IPSec VPN connectivity:
 
 - OpenWRT 21.02+
 - Sufficient storage for StrongSwan packages (~2MB)
+- iproute2's `ip` as `/sbin/ip`. The role installs `ip-full` and links `/sbin/ip` to it (`ipsec_ip_full_path`, default `/usr/libexec/ip-full`), then fails if `ip` is still BusyBox's. A firmware upgrade can put the link back on BusyBox, whose `ip` cannot create VTI interfaces: tunnels then connect but pass no traffic. Rerun the role with `--tags ipsec_links` after an upgrade
 
 ## Role Variables
 
@@ -278,6 +279,7 @@ None.
 - `ipsec` - All tasks
 - `ipsec_packages` - Package installation
 - `ipsec_dirs` - Directory creation
+- `ipsec_links` - `ip` tool links (ip-full as `/sbin/ip`)
 - `ipsec_certs` - Certificate deployment
 - `ipsec_updown` - Updown script
 - `ipsec_config` - Configuration files
